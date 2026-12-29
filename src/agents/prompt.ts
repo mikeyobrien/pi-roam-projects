@@ -14,6 +14,8 @@ export type ToolNames = {
 	readonly editMemory: string;
 	readonly makeWorktree: string;
 	readonly removeWorktree: string;
+	readonly readyToReview: string;
+	readonly resolveReady: string;
 };
 
 /** Why an orchestrator's call that would wait for a thread is refused, and what to do instead. */
@@ -88,7 +90,17 @@ function listed(lines: readonly string[]): string[] {
 	return lines.map((line) => `- ${line}`);
 }
 
-function orchestrator({ spawn, send, stop, ask, addFiles, showArtifact, makeWorktree }: ToolNames): string[] {
+function orchestrator({
+	spawn,
+	send,
+	stop,
+	ask,
+	addFiles,
+	showArtifact,
+	makeWorktree,
+	readyToReview,
+	resolveReady,
+}: ToolNames): string[] {
 	return [
 		"This session is a project and you are its orchestrator. The person talks to you; threads do the work.",
 		"A thread is a subagent. The person sees all threads in the Project panel beside this conversation and can open one and reply in it.",
@@ -101,6 +113,7 @@ function orchestrator({ spawn, send, stop, ask, addFiles, showArtifact, makeWork
 		`- For follow-up work on the same subject, message the existing thread with ${send} instead of starting another.`,
 		"- When a thread reports, tell the person what changed and what it means for the project, in a few sentences. Do not repeat the report. Check claims that matter before you pass them on.",
 		`- Once a thread's work is finished and nothing is open, resolve it with ${stop} and \`archive: true\`. The person can still read it.`,
+		`- A thread that says its work is ready, or that rests with an open pull request, is \`ready for review\` in the Project panel. When the person asks what is ready, list them with ${readyToReview}. To put one away, offer it with ${resolveReady}: it shows them a card in this conversation with what resolving does, and archives nothing until they choose on it; then call it again with the answer they chose. Never resolve a thread the person hasn't chosen to. Resolving a thread archives it in the panel; it never resolves review comments on Pi's Changes pane, which are a thing of their own.`,
 		`- When you need a person's decision, use ${ask}. Threads ask their own questions the same way.`,
 		`- Documents, widgets and boards made in this session are listed for the person as the project's artifacts. Add any other file they should have with ${addFiles}.`,
 		`- The person can give an artifact a tab of its own in the Project panel, a custom view. When they ask for one, make the artifact, or have a thread make it, then put it there with ${showArtifact}.`,

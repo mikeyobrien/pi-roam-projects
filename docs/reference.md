@@ -139,6 +139,8 @@ They exist only in a project's session, in the namespace `benv__projects__projec
 - Threads share their session's worker and budget.
 - An artifact shows when it was created: Pi doesn't say when one was last edited.
 - A thread's card shows only what the thread said: its steps once it gave some, else its line.
+- The agent's list of what is ready for review can't see a question waiting for a person: a thread that asked one shows
+  under **Waiting on you** in the panel, and may still be listed as ready to resolve.
 - The threads' lines take the place of Pi's own cards of the subagent tools and of scripts, in projects only. Pi has no
   way to be told that this is meant, so it logs three "contributed twice" lines in the browser's console per page.
 - A start's own row is hidden with a style rule on Pi's marker of a row. If that changes, an empty gap shows for each

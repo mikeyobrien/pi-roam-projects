@@ -3,6 +3,15 @@
 A project is a session whose agent, the orchestrator, gives work to threads: agents of their own that you can read and
 write to.
 
+## [Unreleased]
+
+### Added
+
+- **The orchestrator can offer to resolve the threads that are ready for review.** Asked what is ready, it lists them,
+  and puts a card in the conversation naming each one and saying what resolving does. A thread is archived only once you
+  choose to on that card; **Cancel**, or no answer, archives nothing. Resolving a thread is not resolving review
+  comments: those are Pi's Changes pane's, and are never touched by this.
+
 ## [0.8.0]
 
 ### Changed

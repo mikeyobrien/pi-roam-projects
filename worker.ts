@@ -18,6 +18,10 @@ import {
 	obj,
 	oneOf,
 	opt,
+	Question,
+	type RequestId,
+	type SessionId,
+	SessionRequests,
 	type Static,
 	str,
 	ThingId,
@@ -31,11 +35,12 @@ import { FilePath } from "@earendil-works/pi-roam/v1/files";
 import { conversationId, conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { SubagentToolsKind } from "@earendil-works/pi-roam/v1/subagents";
-import { chord, hook, ToolTask } from "@earendil-works/pi-roam/v1/worker";
+import { chord, hook, raiseAsAgents, ToolTask } from "@earendil-works/pi-roam/v1/worker";
 import {
 	answered,
 	defineTool,
 	getThingWith,
+	type SessionObjects,
 	SessionSettings,
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
@@ -62,6 +67,16 @@ import {
 	threadNow,
 } from "./src/agents/places.ts";
 import { NO_WAITING, projectPrompt, type ToolNames, waitsForThread } from "./src/agents/prompt.ts";
+import {
+	answerSays,
+	CANCEL,
+	cardFits,
+	confirmChoice,
+	RESOLVE_MEANS,
+	type ReadyThread,
+	readyCard,
+	readyThreads,
+} from "./src/agents/ready.ts";
 import { BRANCH_PATTERN, makeWorktree, REPO_PATTERN, removeWorktree } from "./src/agents/worktrees.ts";
 import { pullsIn } from "./src/pull-requests/pulls-in.ts";
 import { samePin } from "./src/shared/items.ts";
@@ -74,6 +89,8 @@ const REMEMBER = agentTool(ProjectKind.name, "remember");
 const EDIT_MEMORY = agentTool(ProjectKind.name, "edit-memory");
 const MAKE_WORKTREE = agentTool(ProjectKind.name, "make-worktree");
 const REMOVE_WORKTREE = agentTool(ProjectKind.name, "remove-worktree");
+const READY_TO_REVIEW = agentTool(ProjectKind.name, "ready-to-review");
+const RESOLVE_READY = agentTool(ProjectKind.name, "resolve-ready");
 
 /** Pi's own tools that move a thread: the orchestrator's for any, and the one a conversation moves itself with. */
 const UPDATE = agentTool(SubagentToolsKind.name, "update");
@@ -81,6 +98,9 @@ const CONFIGURE = agentTool(SessionWorkspace.name, "configure");
 
 /** A location as Pi's tools take it: `null` back to where the main agent works, no machine the one it is on. */
 type AskedLocation = { readonly machine?: string } | null | undefined;
+
+/** No thread waits on a question the worker can see: a person's Inbox is not its to read. */
+const NO_QUESTIONS: ReadonlyMap<string, string> = new Map();
 
 const NAMES: ToolNames = {
 	spawn: agentTool(SubagentToolsKind.name, "spawn"),
@@ -94,6 +114,8 @@ const NAMES: ToolNames = {
 	editMemory: EDIT_MEMORY,
 	makeWorktree: MAKE_WORKTREE,
 	removeWorktree: REMOVE_WORKTREE,
+	readyToReview: READY_TO_REVIEW,
+	resolveReady: RESOLVE_READY,
 };
 
 export default defineFacet((host) => {
@@ -223,6 +245,31 @@ export default defineFacet((host) => {
 			const read = withTicks(project.ref, "read");
 			placesNow = () => read?.places.value ?? [];
 			sessionNow = () => here.info.value.workspace;
+			/**
+			 * The threads the panel shows as ready for review now; undefined while they can't be read here. The session's
+			 * subagents are followed for the one look, as the panel follows them.
+			 */
+			const readyNow = async (context: Context): Promise<readonly ReadyThread[] | undefined> => {
+				const rows = withTicks(agent, "read");
+				if (rows === undefined || read === undefined) return undefined;
+				return chord(async (ctx) => {
+					const open = await rows.subagents.watch(ctx);
+					const archived = await rows.archivedSubagents.watch(ctx);
+					const ready = readyThreads({
+						open: open.value.rows,
+						archived: archived.value.rows,
+						notes: read.notes.value,
+						plans: read.plans.value,
+						outputs: read.outputs.value,
+						pulls: read.pulls.value,
+						// A question waiting for the person is no request this worker reads: see the tool's own words.
+						questions: NO_QUESTIONS,
+					});
+					await open.stop();
+					await archived.stop();
+					return ready;
+				}, context);
+			};
 			machinesNow = (context) =>
 				chord(async (ctx) => {
 					// A list: followed for one look, then let go.
@@ -250,6 +297,8 @@ export default defineFacet((host) => {
 							context,
 						);
 					}),
+					readyTool(readyNow),
+					resolveReadyTool(agent, readyNow, sessionNow),
 				],
 				prompt: [
 					{
@@ -453,3 +502,135 @@ const worktreeTools = (
 		},
 	}),
 ];
+
+/** A thread as the tools list it: what it is, why it is ready, and what the person would look at. */
+const ReadyItem = obj({
+	conversation: str(),
+	name: str(),
+	why: oneOf("says-ready", "pull-request"),
+	line: opt(str()),
+	pulls: arr(
+		obj({
+			number: str(),
+			state: oneOf("open", "draft", "merged", "closed", "unknown"),
+			checks: oneOf("none", "running", "passed", "failed"),
+			title: str(),
+		}),
+	),
+});
+
+/** What the panel shows as ready for review, as the agent reads it: nothing here changes a thread. */
+function readyTool(ready: (context: Context) => Promise<readonly ReadyThread[] | undefined>) {
+	return defineTool({
+		name: READY_TO_REVIEW,
+		scope: "main",
+		description:
+			'Lists the threads the Project panel shows under "Ready for review": those that said their work is ready, and ' +
+			"those that rest with an open pull request of their own. Each comes with its name, its id, its own line and " +
+			`its pull requests. ${RESOLVE_MEANS} Resolving them is the person's call: offer it with \`${RESOLVE_READY}\`, ` +
+			"which puts a card in this conversation first, and archives nothing until they choose to. A thread that asked " +
+			'the person a question shows in the panel under "Waiting on you", not here: say so if the person asked about it.',
+		parameters: obj({}),
+		structuredOutputSchema: obj({ threads: arr(ReadyItem) }),
+		replay: "safe",
+		execute: async (_args, _api, context) => {
+			const threads = await ready(context);
+			if (threads === undefined) throw forbidden("projects: this session's threads can't be read here");
+			return answered({ threads: threads.map(readyItem) });
+		},
+	});
+}
+
+/** A thread as `ready-to-review` answers it. */
+function readyItem(thread: ReadyThread) {
+	return {
+		conversation: thread.conversation,
+		name: thread.name,
+		why: thread.why,
+		...(thread.line === undefined ? {} : { line: thread.line }),
+		pulls: thread.pulls.map(({ number, state, checks, title }) => ({ number, state, checks, title })),
+	};
+}
+
+/**
+ * Resolves threads that are ready for review, as the panel's Resolve does (the same `archiveAgent`, on the same
+ * permission), and only once the person chose to on the card it put in this conversation.
+ */
+function resolveReadyTool(
+	agent: SessionObjects["agent"],
+	ready: (context: Context) => Promise<readonly ReadyThread[] | undefined>,
+	session: () => WorkspaceId | undefined,
+) {
+	return defineTool({
+		name: RESOLVE_READY,
+		scope: "main",
+		description:
+			"Resolves threads that are ready for review: it archives them, as the panel's Resolve does. Nothing is " +
+			"resolved without the person's choice on a card. Without `request` it puts a card in this conversation that " +
+			`names the threads and says what resolving does, and answers \`{ status: "asked", request }\`: nothing is ` +
+			"archived yet. When the person answers, call it again with that `request` and the choice they picked as " +
+			"`answer`: an answer that names exactly these threads archives them, one that declines archives nothing, and " +
+			"any other answer is refused. " +
+			RESOLVE_MEANS,
+		parameters: obj({
+			conversations: arr(str({ min: 1, max: 20 }), { min: 1, max: 10 }),
+			request: opt(str({ min: 1, max: 64 })),
+			answer: opt(str({ min: 1, max: 400 })),
+		}),
+		structuredOutputSchema: obj({
+			status: oneOf("asked", "resolved", "cancelled", "open", "declined", "expired", "closed"),
+			request: opt(str()),
+			resolved: arr(obj({ conversation: str(), name: str() })),
+		}),
+		execute: async ({ conversations, request, answer }, _api, context) => {
+			const threads = await ready(context);
+			if (threads === undefined) throw forbidden("projects: this session's threads can't be read here");
+			const wanted = [...new Set(conversations)];
+			const chosen = threads.filter(({ conversation }) => wanted.includes(conversation));
+			const missing = wanted.filter((id) => !chosen.some(({ conversation }) => conversation === id));
+			if (missing.length > 0) throw invalid("args", `projects: no thread ${missing.join(", ")} is ready for review`);
+			if (!cardFits(chosen))
+				throw invalid("args", "projects: that is more than one card holds: ask about fewer threads at a time");
+			if (request === undefined) {
+				const receipt = await raiseAsAgents(
+					Question,
+					{
+						input: { question: readyCard(chosen), choices: [confirmChoice(chosen), CANCEL] },
+						why: "Resolving archives these threads in the Project panel. Nothing is archived until you choose.",
+					},
+					context,
+				);
+				return answered({ status: "asked" as const, request: receipt.request, resolved: [] });
+			}
+			if (answer === undefined)
+				throw invalid("args", "projects: give `answer`, the choice the person picked on that card");
+			const row = await chord(
+				async (ctx) =>
+					(await ctx.get(SessionRequests, { session: session() as SessionId })).read(
+						{ request: request as RequestId },
+						ctx,
+					),
+				context,
+			);
+			if (row.type !== Question.name) throw invalid("args", "projects: that request is not a question");
+			if (row.status !== "resolved") return answered({ status: row.status, request, resolved: [] });
+			const says = answerSays(answer, chosen);
+			if (says === "cancel") return answered({ status: "cancelled" as const, request, resolved: [] });
+			if (says === "other")
+				throw invalid(
+					"args",
+					`projects: the person's answer was not "${confirmChoice(chosen)}": ask again with a card naming these threads`,
+				);
+			const archive = withTicks(agent, "archive");
+			if (archive === undefined) throw forbidden("projects: you may not resolve threads here");
+			await chord(async (ctx) => {
+				for (const { conversation } of chosen) await archive.archiveAgent({ conversation, archived: true }, ctx);
+			}, context);
+			return answered({
+				status: "resolved" as const,
+				request,
+				resolved: chosen.map(({ conversation, name }) => ({ conversation, name })),
+			});
+		},
+	});
+}
