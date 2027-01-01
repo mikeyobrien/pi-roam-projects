@@ -46,6 +46,13 @@ need:
 A blue dot means something new since you last opened the thread. Under a thread is what it made: pull requests with
 their state and checks, files, and small pictures. Press a thread to read it and reply in it.
 
+Below the threads, when the [Ralph plugin](https://github.com/mikeyobrien/pi-roam-ralph) is installed, is a
+**Ralph runs** section of its own: the runs Ralph recorded for the project's folder, newest first. A run says its
+loop id or branch, its status and iteration, and its worktree; one whose worktree is gone says so, with its status
+unknown. Press a run to open the session its `ralph.yml` wired in, when one is recorded; a run with none is shown
+without a way in. The section is read-only, matches the tab's search, and **Refresh** reads it again. Without
+Ralph, the tab shows no such section.
+
 The conversation names the threads where work goes to them, and where a report leads to a reply. A curve before a line
 means that the reply under it came from that thread's report. Threads that one script starts or writes to share a line,
 such as "4 threads", with the name of the first (of two, both names). It comes as that script ends. Two scripts make two

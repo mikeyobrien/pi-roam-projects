@@ -15,15 +15,20 @@ import {
 	map,
 	marked,
 	method,
+	num,
 	obj,
 	oneOf,
 	opt,
 	participant,
+	plugin,
+	Server,
+	SessionId,
 	type Static,
 	str,
 	ThingId,
 	union,
 	viewer,
+	whileFollowed,
 } from "@earendil-works/pi-roam/v1";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { FilePath } from "@earendil-works/pi-roam/v1/files";
@@ -313,4 +318,117 @@ export const SessionItems = projectsPlugin.selection("session-items", {
 	kinds: "all",
 	depth: "here",
 	sort: [{ by: "touchedAt", dir: "desc" }],
+});
+
+// Ralph runs, read only: a mirror of `mobrienv.ralph`'s `FactoryRead` (version 1), declared here under the same name
+// so the page can hold it when the Ralph plugin is installed. This plugin declares nothing of Ralph's and serves
+// nothing: when Ralph is absent, or its contract moves, the hold answers unavailable and the Threads tab shows no
+// Ralph runs. Keep the shapes in step with pi-roam-ralph's `contract.ts`; the mapping in `src/panel/ralph-runs.tsx`
+// also tolerates rows that do not fit.
+
+const ralphPlugin = plugin("mobrienv.ralph");
+
+/** A folder on this device: the loop's workspace, where ralph keeps `.ralph`. */
+export const RalphFolder = str({ min: 1, max: 4096, pattern: "^/[^\\u0000]*$" });
+
+/** Whether the loop runs now, and how it ended when it does not. */
+export const RalphStatus = oneOf("idle", "running", "completed", "cancelled", "failed");
+
+/** One hat the folder's `ralph.yml` names, and whether it is the one working now. */
+export const RalphHatRow = obj({ name: str({ min: 1, max: 120 }), active: bool() });
+
+/** One link of the software factory's chain, and when the loop published it (if it did). */
+export const RalphChainRow = obj({ topic: str({ min: 1, max: 120 }), seen: bool(), at: opt(int({ min: 0 })) });
+
+/** What the gate said last: nothing yet, passed, or blocked. */
+export const RalphGateState = oneOf("pending", "passed", "blocked");
+
+/** One iteration's summary, as the loop logged it. */
+export const RalphSummaryRow = obj({
+	iteration: int({ min: 0 }),
+	backend: str({ max: 60 }),
+	durationMs: int({ min: 0 }),
+	inputTokens: int({ min: 0 }),
+	outputTokens: int({ min: 0 }),
+	costUsd: num({ min: 0 }),
+});
+
+/** One event of the loop's stream, as the projection carries it. */
+export const RalphEventRow = obj({
+	at: opt(int({ min: 0 })),
+	iteration: int({ min: 0 }),
+	hat: str({ max: 120 }),
+	topic: str({ max: 120 }),
+});
+
+/** What the server read from `<folder>/.ralph`. */
+export const RalphProjection = obj({
+	folder: RalphFolder,
+	ready: bool(),
+	error: opt(str({ max: 1000 })),
+	status: RalphStatus,
+	loopId: opt(str({ max: 120 })),
+	iteration: int({ min: 0 }),
+	maxIterations: opt(int({ min: 0 })),
+	maxRuntimeSeconds: opt(int({ min: 0 })),
+	startedAt: opt(int({ min: 0 })),
+	endedAt: opt(int({ min: 0 })),
+	elapsedMs: opt(int({ min: 0 })),
+	lastHat: opt(str({ max: 120 })),
+	hats: arr(RalphHatRow, { max: 32 }),
+	chain: arr(RalphChainRow, { max: 16 }),
+	gate: RalphGateState,
+	summaries: arr(RalphSummaryRow, { max: 20 }),
+	events: arr(RalphEventRow, { max: 30 }),
+	blockers: arr(str({ max: 400 }), { max: 10 }),
+	updatedAt: int({ min: 0 }),
+});
+
+/** How a run ended, or where it stands. */
+export const RalphRunStatus = oneOf("idle", "running", "completed", "cancelled", "failed", "unknown", "prepared");
+export type RalphRunStatus = "idle" | "running" | "completed" | "cancelled" | "failed" | "unknown" | "prepared";
+
+/** One run of a factory, as Ralph's `run-history.ts` reads it. */
+export const RalphRunRow = obj({
+	loopId: opt(str({ max: 120 })),
+	worktree: RalphFolder,
+	branch: opt(str({ max: 120 })),
+	session: opt(str({ max: 120 })),
+	status: RalphRunStatus,
+	startedAt: int({ min: 0 }),
+	endedAt: opt(int({ min: 0 })),
+	durationMs: opt(int({ min: 0 })),
+	iteration: opt(int({ min: 0 })),
+	current: bool(),
+	worktreeRemoved: bool(),
+	prompt: opt(str({ max: 400 })),
+});
+export type RalphRunRow = {
+	readonly loopId?: string;
+	readonly worktree: string;
+	readonly branch?: string;
+	readonly session?: string;
+	readonly status: RalphRunStatus;
+	readonly startedAt: number;
+	readonly endedAt?: number;
+	readonly durationMs?: number;
+	readonly iteration?: number;
+	readonly current: boolean;
+	readonly worktreeRemoved: boolean;
+	readonly prompt?: string;
+};
+
+/** Ralph's `FactoryRead`: a folder's loop and runs for a session, read on the server. */
+export const FactoryRead = ralphPlugin.remote("factory-read", {
+	version: 1,
+	params: { session: SessionId, folder: RalphFolder },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: {
+		projection: whileFollowed(RalphProjection),
+		runs: whileFollowed(arr(RalphRunRow, { max: 50 })),
+	},
+	methods: {
+		refresh: method(obj({})),
+	},
 });

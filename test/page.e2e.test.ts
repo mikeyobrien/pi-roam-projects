@@ -130,6 +130,8 @@ it("runs a project from its first message to a resolved thread", async () => {
 	);
 	// Ways to begin, gone once something was asked; the empty panel says what will show there.
 	await browser.settled("[data-projects-no-threads]");
+	// With no Ralph plugin installed, the Threads tab shows no Ralph runs section and the panel is undisturbed.
+	assert.equal(await browser.evaluate("document.querySelector('[data-projects-group=\"ralph\"]')"), null);
 	await browser.settled("[data-projects-starters] button");
 	assert.equal(
 		await browser.evaluate(

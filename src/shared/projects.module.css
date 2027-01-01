@@ -233,6 +233,38 @@
 	block-size: 1rem;
 }
 
+/* Ralph runs: the section head beside its refresh, a run's mark, and its line of branch and worktree. */
+.ralphHead {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.ralphStatus {
+	inline-size: 0.625rem;
+	block-size: 0.625rem;
+	border-radius: var(--semantic-dimension-radius-full);
+	background: var(--semantic-color-text-secondary);
+}
+
+.ralphStatus[data-projects-ralph-status="running"] {
+	background: var(--semantic-color-background-fill-primary-information);
+}
+
+.ralphStatus[data-projects-ralph-status="failed"] {
+	background: var(--semantic-color-text-negative);
+}
+
+.ralphMeta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	padding-inline-start: calc(var(--semantic-dimension-size-icon) + var(--semantic-dimension-space-gap-small));
+	padding-inline-end: var(--semantic-dimension-space-padding-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
 .thread {
 	display: grid;
 	grid-template-columns: var(--semantic-dimension-size-icon) minmax(0, 1fr) auto;

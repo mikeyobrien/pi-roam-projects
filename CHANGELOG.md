@@ -3,6 +3,16 @@
 A project is a session whose agent, the orchestrator, gives work to threads: agents of their own that you can read and
 write to.
 
+## Unreleased
+
+### Added
+
+- **Ralph runs in the Threads tab.** When the Ralph plugin is installed, the panel lists the runs it recorded for the
+  project's folder as a section of their own below the threads: newest first, by loop id or branch, with status,
+  iteration and worktree. A run opens the session its `ralph.yml` wired in, when one is recorded; a run whose
+  worktree is gone is shown as such, with its status unknown. Nothing here starts, stops or edits a loop. Without
+  Ralph, the tab is unchanged.
+
 ## [0.8.0]
 
 ### Changed

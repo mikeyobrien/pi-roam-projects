@@ -48,6 +48,7 @@ import { MachinesView } from "./machines-view.tsx";
 import { NoThreads } from "./no-threads.tsx";
 import { NotProject } from "./not-project.tsx";
 import { type PanelSpot, PanelTabs } from "./panel-tabs.tsx";
+import { RalphRuns } from "./ralph-runs.tsx";
 import { useIsNew, useSee } from "./seen.ts";
 import { SettingsView } from "./settings-view.tsx";
 import { ThreadRow } from "./thread-row.tsx";
@@ -283,7 +284,9 @@ function ThreadList({
 		made.map(({ machine }) => machine),
 	);
 	const searching = query.trim() !== "";
-	const none = GROUPS.every((group) => groups.get(group)?.length === 0);
+	// How many Ralph runs show, so a project with only those does not say it has no threads.
+	const [ralphCount, setRalphCount] = useState(0);
+	const none = GROUPS.every((group) => groups.get(group)?.length === 0) && ralphCount === 0;
 	return (
 		<>
 			{holders}
@@ -327,6 +330,8 @@ function ThreadList({
 						</section>
 					);
 				})}
+				{/* Ralph runs are read from the Ralph plugin's own state; the section shows only when it answers. */}
+				<RalphRuns onCount={setRalphCount} query={query} session={session} />
 				{!none ? null : searching ? <Text className={styles.empty}>{t("noMatch")}</Text> : <NoThreads />}
 			</div>
 		</>
